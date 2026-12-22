@@ -1,0 +1,38 @@
+package com.leekleak.core.ui.components.preference
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.leekleak.core.ui.theme.card
+import com.leekleak.core.util.enabledAlpha
+
+@Composable
+fun IconPreference(
+    title: String,
+    @DrawableRes icon: Int,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(64.dp)
+            .fillMaxHeight()
+            .card()
+            .clickable(enabled = enabled) { onClick.invoke() }
+    ) {
+        Icon(
+            modifier = Modifier.align(Alignment.Center).enabledAlpha(enabled),
+            painter = painterResource(icon),
+            contentDescription = title
+        )
+    }
+}

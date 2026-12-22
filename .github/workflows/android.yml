@@ -1,0 +1,85 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
+      - name: Check guard policy and build
+        run: |
+          mkdir -p build/check
+          src=app/src/full/java/com/leekleak/trafficlight/guard
+          javac -encoding UTF-8 -d build/check "$src/Policy.java" "$src/UsageSession.java" guard-tests/PolicyCheck.java
+          java -cp build/check PolicyCheck
+          bash gradlew --no-daemon --no-configuration-cache :app:assembleFullDebug
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify app/build/outputs/apk/full/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/full/debug/*.apk
+          if-no-files-found: error
+      - name: Prepare unsigned release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          bash gradlew --no-daemon --no-configuration-cache :app:assembleFullRelease
+          mkdir dist
+          cp app/build/outputs/apk/full/release/*.apk dist/unsigned.apk
+          git archive --format=zip --prefix=DualSIM-Guard/ -o dist/source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-input
+          path: dist/
+          if-no-files-found: error
+  draft:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-input
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;37.0.0'
+      - name: Sign and verify
+        env:
+          STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          : "${STORE:?Missing keystore}" "${STORE_PASS:?}" "${KEY_ALIAS:?}" "${KEY_PASS:?}"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/signing.jks"' EXIT
+          printf '%s' "$STORE" | base64 -d > "$RUNNER_TEMP/signing.jks"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -f -P 16 4 unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/signing.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out DualSIM-Guard.apk aligned.apk
+          "$tools/apksigner" verify DualSIM-Guard.apk
+          sha256sum DualSIM-Guard.apk source.zip > SHA256SUMS
+      - name: Create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" DualSIM-Guard.apk source.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "DualSIM Guard $GITHUB_REF_NAME" --notes "Experimental. Verify both SIM balances after switching. See README for known issues."
