@@ -32,8 +32,8 @@ android {
         applicationId = "dev.dualsimguard.android"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0-beta.1"
+        versionCode = 2
+        versionName = "1.0.0"
         base.archivesName = "DualSIM-Guard-$versionName"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
